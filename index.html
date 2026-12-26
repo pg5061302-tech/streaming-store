@@ -259,5 +259,54 @@ $("csv").onclick = () => {
 
 start();
 </script>
+<script>
+// ---------- Caja ----------
+(() => {
+  $("csv").insertAdjacentHTML("beforebegin", '<button id="ajuste">Cuadrar caja</button>');
+  $("list").insertAdjacentHTML("afterend", '<section class="acc" id="caja"></section>');
+  let turno = 0;
+
+  async function cargarCaja(){
+    const mio = ++turno;
+    let movs = [], error = null;
+    for(let i=0;;i+=1000){
+      const r = await sb.from("movimientos").select("*").order("created_at",{ascending:false}).range(i,i+999);
+      if(r.error){ error = r.error; break; }
+      movs.push(...r.data);
+      if(r.data.length < 1000) break;
+    }
+    if(mio !== turno) return;
+    const stat = $("stats").lastElementChild;
+    if(error){ stat.innerHTML = '<b class="bad">Error</b>saldo en caja'; $("caja").innerHTML = `<div class="empty">No se pudo cargar la caja: ${esc(error.message)}</div>`; return; }
+    const saldo = [...perfiles, ...movs].reduce((s,x)=>s+(+x.monto||0),0);
+    stat.innerHTML = `<b>S/ ${saldo.toFixed(2)}</b>saldo en caja`;
+    const filas = movs.slice(0,50).map(m=>`<tr>
+      <td data-l="Fecha">${new Date(m.created_at).toLocaleDateString("es-PE")}</td>
+      <td data-l="Concepto">${esc(m.concepto)}</td>
+      <td data-l="Monto" class="${m.monto<0?"bad":"ok"}">S/ ${(+m.monto).toFixed(2)}</td>
+      <td class="acts"><button class="sm d" data-m="${m.id}">Borrar</button></td></tr>`).join("");
+    $("caja").innerHTML = '<div class="ah"><h2>Movimientos de caja</h2></div>' + (filas ? `<div class="tw"><table><tbody>${filas}</tbody></table></div>` : '<div class="empty">Sin movimientos.</div>');
+  }
+
+  const renderBase = render;
+  render = function(){ renderBase(); cargarCaja(); };
+
+  $("ajuste").onclick = () => form("Cuadrar caja",
+    [{k:"tipo",l:"Operación",opts:["Sumar","Descontar"]},{k:"monto",l:"Monto (S/)",t:"number"},{k:"concepto",l:"Motivo"}],
+    {}, async o => {
+      if(!o.monto) return {message:"Escribe un monto mayor que 0."};
+      const monto = Math.abs(o.monto) * (o.tipo==="Descontar" ? -1 : 1);
+      return (await sb.from("movimientos").insert({monto, concepto:o.concepto || "Ajuste de caja"})).error;
+    });
+
+  $("caja").onclick = async e => {
+    const b = e.target.closest("button[data-m]");
+    if(!b || !confirm("¿Borrar este movimiento? El saldo cambiará.")) return;
+    const r = await sb.from("movimientos").delete().eq("id", b.dataset.m);
+    if(r.error) alert(r.error.message);
+    load();
+  };
+})();
+</script>
 </body>
 </html>
