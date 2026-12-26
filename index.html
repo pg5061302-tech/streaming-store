@@ -192,6 +192,7 @@ function render(){
             <span><span id="pw-${c.id}">••••••</span> <button class="sm" data-a="vp" data-id="${c.id}">Ver</button> <button class="sm" data-a="cp" data-id="${c.id}">Copiar</button></span>
             ${c.proveedor?`<span>${esc(c.proveedor)}</span>`:""}</div></div>
         <div class="meta">${badge(c.vence)}
+          ${c.precio!=null?`<span>Cuesta S/ ${esc(c.precio)}</span>`:""}
           <button class="sm" data-a="go" data-id="${c.id}">Ir a la web</button>
           <button class="sm" data-a="rc" data-id="${c.id}">Renovar +30 d</button>
           <button class="sm" data-a="np" data-id="${c.id}">Nuevo perfil</button>
@@ -220,7 +221,7 @@ function form(title, fields, vals, onSave){
   };
   $("dlg").showModal();
 }
-const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
+const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"precio",l:"Precio de renovación (S/)",t:"number"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
 const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país)"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
 
 $("addAcc").onclick = () => form("Nueva cuenta", fCuenta, {}, async o => (await sb.from("cuentas").insert(o)).error);
@@ -237,7 +238,21 @@ $("list").onclick = async e => {
   if(a==="nv"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgVencida(p,cu)); }
   if(a==="mp"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgPago(p,cu)); }
   if(a==="rp"){ const n=mas30(p.vence); if(confirm(`Renovar a ${p.cliente}: ${p.vence||"sin fecha"} → ${n}`)){ const r=await sb.from("perfiles").update({vence:n,estado:"ocupado"}).eq("id",id); if(r.error) alert(r.error.message); load(); } }
-  if(a==="rc"){ const n=mas30(c.vence); if(confirm(`Renovar cuenta de ${c.plataforma}: ${c.vence||"sin fecha"} → ${n}`)){ const r=await sb.from("cuentas").update({vence:n}).eq("id",id); if(r.error) alert(r.error.message); load(); } }
+  if(a==="rc"){
+    const n=mas30(c.vence);
+    form(`Renovar ${c.plataforma} hasta el ${fmtF(n)}`,
+      [{k:"monto",l:"Cuánto pagaste (S/)",t:"number"},{k:"concepto",l:"Motivo"}],
+      {monto:c.precio, concepto:`Renovación cuenta ${c.plataforma} (${c.correo||"sin correo"})`},
+      async o => {
+        if(!(o.monto>0)) return {message:"Escribe cuánto pagaste."};
+        if(!o.concepto) return {message:"Escribe el motivo."};
+        const m = await sb.from("movimientos").insert({monto:-o.monto, concepto:o.concepto}).select("id").single();
+        if(m.error) return m.error;
+        const r = await sb.from("cuentas").update({vence:n, precio:o.monto}).eq("id",id);
+        if(r.error) await sb.from("movimientos").delete().eq("id",m.data.id);
+        return r.error;
+      });
+  }
   if(a==="np") form("Nuevo perfil", fPerfil, {estado:"libre"}, async o => (await sb.from("perfiles").insert({...o,cuenta_id:id})).error);
   if(a==="ep") form("Editar perfil", fPerfil, p, async o => (await sb.from("perfiles").update(o).eq("id",id)).error);
   if(a==="dp" && confirm("¿Borrar este perfil?")){ const r=await sb.from("perfiles").delete().eq("id",id); if(r.error) alert(r.error.message); load(); }
@@ -295,8 +310,9 @@ start();
     [{k:"tipo",l:"Operación",opts:["Sumar","Descontar"]},{k:"monto",l:"Monto (S/)",t:"number"},{k:"concepto",l:"Motivo"}],
     {}, async o => {
       if(!o.monto) return {message:"Escribe un monto mayor que 0."};
+      if(!o.concepto) return {message:"Escribe el motivo."};
       const monto = Math.abs(o.monto) * (o.tipo==="Descontar" ? -1 : 1);
-      return (await sb.from("movimientos").insert({monto, concepto:o.concepto || "Ajuste de caja"})).error;
+      return (await sb.from("movimientos").insert({monto, concepto:o.concepto})).error;
     });
 
   $("caja").onclick = async e => {
