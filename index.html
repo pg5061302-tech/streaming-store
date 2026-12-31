@@ -102,10 +102,10 @@ let cuentas = [], perfiles = [];
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function dias(d){ if(!d) return null; const t=new Date(); t.setHours(0,0,0,0); return Math.round((new Date(d+"T00:00:00")-t)/864e5); }
-function badge(d){
+function badge(d, hoy = 0){ // hoy = 1 cuenta el día actual
   const n = dias(d); if(n===null) return '<span class="meta">sin fecha</span>';
   const c = n<0?"bad":n<=3?"warn":"ok";
-  const t = n<0?`venció hace ${-n} d`:n===0?"vence hoy":`${n} d`;
+  const t = n<0?`venció hace ${-n} d`:n===0?"vence hoy":`${n + hoy} d`;
   return `<span class="badge ${c}">${t}</span>`;
 }
 
@@ -186,7 +186,7 @@ function render(){
         <td data-l="Perfil">${esc(p.nombre)}</td><td data-l="PIN">${esc(p.pin)}</td>
         <td data-l="Cliente">${esc(p.cliente)||'<span class="meta">libre</span>'}</td>
         <td data-l="Teléfono">${tel?`<a href="https://wa.me/${tel}" target="_blank" rel="noopener">${esc(p.telefono)}</a>`:""}</td>
-        <td data-l="Vence">${p.cliente?badge(p.vence):""}</td>
+        <td data-l="Vence">${p.cliente?badge(p.vence, 1):""}</td>
         <td data-l="Monto">${p.monto!=null?"S/ "+esc(p.monto):""}</td>
         <td class="acts">${p.cliente?`<button class="sm p" data-a="rp" data-id="${p.id}">Renovar +30 d</button> <button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button> <button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button> `:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button> <button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></td></tr>`;
     }).join("");
