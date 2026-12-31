@@ -67,6 +67,16 @@ td.acts{min-width:340px}
   .g .ancho{grid-column:1/-1}
   td[data-l=""],td:empty{display:none}
 }
+a{color:var(--acc)}
+#yape{position:fixed;top:0;right:0;bottom:0;width:min(360px,92vw);z-index:20;background:var(--bg);border-left:1px solid var(--line);box-shadow:-12px 0 32px rgba(0,0,0,.3);overflow-y:auto;padding:0 12px 16px;transform:translateX(105%);visibility:hidden;transition:transform .22s,visibility .22s}
+#yape.abierto{transform:none;visibility:visible}
+.nh{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--bg);padding:14px 2px}
+.nh h2{font-size:18px;margin:0}
+#yape h3{font-size:13px;color:var(--mut);margin:12px 2px 6px}
+.nt{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid currentColor;border-radius:var(--r);padding:10px 12px;margin-bottom:8px}
+.nt div{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
+.nt small{display:block;color:var(--mut)}
+@media(prefers-reduced-motion:reduce){#yape{transition:none}}
 </style>
 </head>
 <body>
@@ -532,22 +542,29 @@ start();
 // ---------- Pagos de Yape por aprobar ----------
 (() => {
   $("addAcc").insertAdjacentHTML("beforebegin", '<button id="campana" aria-label="Notificaciones">🔔 <b id="cuenta" class="bad"></b></button>');
-  $("stats").insertAdjacentHTML("afterend", '<section class="acc hide" id="yape"></section>');
+  $("stats").insertAdjacentHTML("afterend", '<aside id="yape" aria-label="Notificaciones"></aside>');
   let abierto = false;
+  const cerrar = () => { abierto = false; $("yape").classList.remove("abierto"); };
   $("campana").onclick = () => { abierto = !abierto; pintar(); };
+  // Se cierra al tocar fuera del panel o con Escape
+  document.addEventListener("click", e => { const ruta = e.composedPath(); if(abierto && ![$("yape"),$("campana"),$("dlg")].some(el=>ruta.includes(el))) cerrar(); });
+  document.addEventListener("keydown", e => { if(e.key==="Escape") cerrar(); });
 
   function pintar(){
     const avisos = [];
-    const agregar = (d, t) => { const n = dias(d); if(n!==null && n<=3) avisos.push({n, t:`${t}: ${n<0?"venció hace "+(-n)+" d":n===0?"vence hoy":"vence el "+fmtF(d)}`}); };
-    cuentas.forEach(c=>agregar(c.vence, `Cuenta ${c.plataforma} (${c.correo||"sin correo"})`));
-    perfiles.filter(p=>p.cliente && !p.pausa_desde).forEach(p=>agregar(p.vence, `${p.cliente} (${cuentas.find(c=>c.id===p.cuenta_id)?.plataforma||""})`));
+    const agregar = (d, t, sub) => { const n = dias(d); if(n!==null && n<=3) avisos.push({n, t, sub, cuando:n<0?"Venció hace "+(-n)+" d":n===0?"Vence hoy":"Vence el "+fmtF(d)}); };
+    cuentas.forEach(c=>agregar(c.vence, `Cuenta ${c.plataforma}`, c.correo||"sin correo"));
+    perfiles.filter(p=>p.cliente && !p.pausa_desde).forEach(p=>agregar(p.vence, p.cliente, cuentas.find(c=>c.id===p.cuenta_id)?.plataforma||""));
     avisos.sort((x,y)=>x.n-y.n);
     const total = pagos.length + avisos.length;
     $("cuenta").textContent = total || "";
-    $("yape").classList.toggle("hide", !abierto);
-    $("yape").innerHTML = `<div class="ah"><h2>Notificaciones (${total})</h2></div>` +
-      pagos.map(p=>`<div class="ah"><span>Yapeo por aprobar: ${esc(texto(p))}</span><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("") +
-      avisos.map(x=>`<div class="ah"><span>${esc(x.t)}</span></div>`).join("") +
+    $("yape").classList.toggle("abierto", abierto);
+    const tarjeta = x => `<div class="nt ${x.n<0?"bad":"warn"}"><div><b>${esc(x.t)}</b><small>${esc(x.sub)}</small><small>${x.cuando}</small></div></div>`;
+    const grupo = (titulo, html) => html ? `<h3>${titulo}</h3>${html}` : "";
+    $("yape").innerHTML = `<div class="nh"><h2>Notificaciones (${total})</h2><button class="sm" data-x="1">Cerrar</button></div>` +
+      grupo("Yapeos por aprobar", pagos.map(p=>`<div class="nt ok"><div><b>${esc(texto(p))}</b></div><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("")) +
+      grupo("Vencidos", avisos.filter(x=>x.n<0).map(tarjeta).join("")) +
+      grupo("Por vencer", avisos.filter(x=>x.n>=0).map(tarjeta).join("")) +
       (total ? "" : '<div class="empty">No tienes pendientes.</div>');
     document.title = (total ? `(${total}) ` : "") + "Mis cuentas de streaming";
   }
@@ -581,6 +598,7 @@ start();
   }
 
   $("yape").onclick = e => {
+    if(e.target.closest("button[data-x]")) return cerrar();
     const b = e.target.closest("button[data-y]");
     if(b) aprobar(pagos.find(p=>p.id===b.dataset.y));
   };
