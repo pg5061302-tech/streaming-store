@@ -110,9 +110,9 @@ function badge(d){
 }
 
 // Suma 30 días a la fecha de vencimiento (no a la fecha de pago). Si no tiene fecha, cuenta desde hoy.
-function mas30(d){
+function mas30(d, dias = 30){
   const b = d ? new Date(d+"T00:00:00") : new Date();
-  b.setHours(0,0,0,0); b.setDate(b.getDate()+30);
+  b.setHours(0,0,0,0); b.setDate(b.getDate()+dias);
   return b.getFullYear()+"-"+String(b.getMonth()+1).padStart(2,"0")+"-"+String(b.getDate()).padStart(2,"0");
 }
 
@@ -209,6 +209,25 @@ function render(){
   }).join("");
 }
 
+// ---------- Planes: cada mes son 30 días de servicio ----------
+const PLANES = [["1 mes",30],["2 meses",60],["3 meses",90],["6 meses",180],["1 año",360]];
+function activarPlanes(vals){
+  const ini = $("f_inicio"), fin = $("f_vence");
+  // Al editar, reconoce el plan que ya tenía el perfil
+  const actual = vals.inicio && vals.vence ? Math.round((new Date(vals.vence)-new Date(vals.inicio))/864e5) : 30;
+  let elegido = PLANES.some(p=>p[1]===actual) ? actual : 30;
+  ini.insertAdjacentHTML("afterend", '<label>Plan</label><div class="bar" id="planes">' +
+    PLANES.map(([t,d])=>`<button type="button" class="sm" data-d="${d}">${t}</button>`).join("") + '</div>');
+  const marcar = () => $("planes").querySelectorAll("button").forEach(b=>b.classList.toggle("p", +b.dataset.d===elegido));
+  const calcular = () => { if(ini.value) fin.value = mas30(ini.value, elegido); };
+  $("planes").onclick = e => {
+    const b = e.target.closest("button[data-d]"); if(!b) return;
+    elegido = +b.dataset.d; marcar(); calcular();
+  };
+  ini.onchange = calcular;
+  marcar();
+}
+
 // ---------- Formularios ----------
 function form(title, fields, vals, onSave){
   $("dbody").innerHTML = `<h2 style="margin:0 0 4px;font-size:18px">${esc(title)}</h2>` +
@@ -216,6 +235,7 @@ function form(title, fields, vals, onSave){
       ? `<select id="f_${f.k}">${f.opts.map(o=>`<option ${vals[f.k]===o?"selected":""}>${o}</option>`).join("")}</select>`
       : `<input id="f_${f.k}" type="${f.t||"text"}" ${f.t==="number"?'step="any"':""} value="${esc(vals[f.k])}">`)).join("") +
     `<div class="err" id="ferr"></div><div class="bar" style="justify-content:flex-end;margin-top:10px"><button id="fc">Cancelar</button><button class="p" id="fs">Guardar</button></div>`;
+  if(fields.some(f=>f.plan)) activarPlanes(vals);
   $("fc").onclick = () => $("dlg").close();
   $("fs").onclick = async () => {
     const o = {};
@@ -230,7 +250,7 @@ function form(title, fields, vals, onSave){
   $("dlg").showModal();
 }
 const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"precio",l:"Precio de compra / renovación (S/)",t:"number"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
-const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país) o @usuario"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
+const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país) o @usuario"},{k:"inicio",l:"Inicio",t:"date",plan:true},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
 
 // Crea la cuenta y descuenta su precio de la caja
 $("addAcc").onclick = () => form("Nueva cuenta", fCuenta, {}, async o => {
