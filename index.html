@@ -215,16 +215,34 @@ function form(title, fields, vals, onSave){
   $("fs").onclick = async () => {
     const o = {};
     fields.forEach(f=>{ let v=$("f_"+f.k).value.trim(); o[f.k] = v===""?null:(f.t==="number"?+v:v); });
+    const btn = $("fs");
+    btn.disabled = true; // evita guardar (y descontar) dos veces
     const err = await onSave(o);
+    btn.disabled = false;
     if(err){ $("ferr").textContent = err.message; return; }
     $("dlg").close(); load();
   };
   $("dlg").showModal();
 }
-const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"precio",l:"Precio de renovación (S/)",t:"number"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
+const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"precio",l:"Precio de compra / renovación (S/)",t:"number"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
 const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país)"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
 
-$("addAcc").onclick = () => form("Nueva cuenta", fCuenta, {}, async o => (await sb.from("cuentas").insert(o)).error);
+// Crea la cuenta y descuenta su precio de la caja
+$("addAcc").onclick = () => form("Nueva cuenta", fCuenta, {}, async o => {
+  if(o.precio < 0) return {message:"El precio no puede ser negativo."};
+  let movId = null;
+  if(o.precio > 0){
+    const m = await sb.from("movimientos")
+      .insert({monto:-o.precio, concepto:`Compra cuenta ${o.plataforma||""} (${o.correo||"sin correo"})`})
+      .select("id").single();
+    if(m.error) return m.error;
+    movId = m.data.id;
+  }
+  const r = await sb.from("cuentas").insert(o);
+  // Si la cuenta no se guardó, se deshace el descuento
+  if(r.error && movId) await sb.from("movimientos").delete().eq("id",movId);
+  return r.error;
+});
 
 $("list").onclick = async e => {
   const b = e.target.closest("button[data-a]"); if(!b) return;
