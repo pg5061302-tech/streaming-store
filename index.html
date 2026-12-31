@@ -76,6 +76,7 @@ a{color:var(--acc)}
 .nt{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:4px solid currentColor;border-radius:var(--r);padding:10px 12px;margin-bottom:8px}
 .nt div{flex:1;min-width:0;color:var(--ink);overflow-wrap:anywhere}
 .nt small{display:block;color:var(--mut)}
+.nt.leida{opacity:.55;border-left-color:var(--line)}
 @media(prefers-reduced-motion:reduce){#yape{transition:none}}
 </style>
 </head>
@@ -543,7 +544,11 @@ start();
 (() => {
   $("addAcc").insertAdjacentHTML("beforebegin", '<button id="campana" aria-label="Notificaciones">🔔 <b id="cuenta" class="bad"></b></button>');
   $("stats").insertAdjacentHTML("afterend", '<aside id="yape" aria-label="Notificaciones"></aside>');
-  let abierto = false;
+  let abierto = false, claves = [];
+  let leidas = new Set();
+  try{ leidas = new Set(JSON.parse(localStorage.getItem("leidas")||"[]")); }catch{}
+  const marcar = lista => { lista.forEach(k=>leidas.add(k)); try{ localStorage.setItem("leidas", JSON.stringify([...leidas].slice(-500))); }catch{} pintar(); };
+  const boton = k => leidas.has(k) ? '<small>Leído</small>' : `<button class="sm" data-l="${k}">Leído</button>`;
   const cerrar = () => { abierto = false; $("yape").classList.remove("abierto"); };
   $("campana").onclick = () => { abierto = !abierto; pintar(); };
   // Se cierra al tocar fuera del panel o con Escape
@@ -552,20 +557,22 @@ start();
 
   function pintar(){
     const avisos = [];
-    const agregar = (d, t, sub) => { const n = dias(d); if(n!==null && n<=3) avisos.push({n, t, sub, cuando:n<0?"Venció hace "+(-n)+" d":n===0?"Vence hoy":"Vence el "+fmtF(d)}); };
-    cuentas.forEach(c=>agregar(c.vence, `Cuenta ${c.plataforma}`, c.correo||"sin correo"));
-    perfiles.filter(p=>p.cliente && !p.pausa_desde).forEach(p=>agregar(p.vence, p.cliente, cuentas.find(c=>c.id===p.cuenta_id)?.plataforma||""));
+    const agregar = (id, d, t, sub) => { const n = dias(d); if(n!==null && n<=3) avisos.push({k:`${id}_${d}_${n<0?"v":"p"}`, n, t, sub, cuando:n<0?"Venció hace "+(-n)+" d":n===0?"Vence hoy":"Vence el "+fmtF(d)}); };
+    cuentas.forEach(c=>agregar(c.id, c.vence, `Cuenta ${c.plataforma}`, c.correo||"sin correo"));
+    perfiles.filter(p=>p.cliente && !p.pausa_desde).forEach(p=>agregar(p.id, p.vence, p.cliente, cuentas.find(c=>c.id===p.cuenta_id)?.plataforma||""));
     avisos.sort((x,y)=>x.n-y.n);
-    const total = pagos.length + avisos.length;
+    claves = [...pagos.map(p=>"y_"+p.id), ...avisos.map(x=>x.k)];
+    const total = claves.filter(k=>!leidas.has(k)).length;
     $("cuenta").textContent = total || "";
     $("yape").classList.toggle("abierto", abierto);
-    const tarjeta = x => `<div class="nt ${x.n<0?"bad":"warn"}"><div><b>${esc(x.t)}</b><small>${esc(x.sub)}</small><small>${x.cuando}</small></div></div>`;
+    const tarjeta = x => `<div class="nt ${x.n<0?"bad":"warn"}${leidas.has(x.k)?" leida":""}"><div><b>${esc(x.t)}</b><small>${esc(x.sub)}</small><small>${x.cuando}</small></div>${boton(x.k)}</div>`;
     const grupo = (titulo, html) => html ? `<h3>${titulo}</h3>${html}` : "";
     $("yape").innerHTML = `<div class="nh"><h2>Notificaciones (${total})</h2><button class="sm" data-x="1">Cerrar</button></div>` +
-      grupo("Yapeos por aprobar", pagos.map(p=>`<div class="nt ok"><div><b>${esc(texto(p))}</b></div><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("")) +
+      (total ? '<button class="sm" data-t="1">Marcar todo como leído</button>' : "") +
+      grupo("Yapeos por aprobar", pagos.map(p=>`<div class="nt ok${leidas.has("y_"+p.id)?" leida":""}"><div><b>${esc(texto(p))}</b></div>${boton("y_"+p.id)}<button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("")) +
       grupo("Vencidos", avisos.filter(x=>x.n<0).map(tarjeta).join("")) +
       grupo("Por vencer", avisos.filter(x=>x.n>=0).map(tarjeta).join("")) +
-      (total ? "" : '<div class="empty">No tienes pendientes.</div>');
+      (claves.length ? "" : '<div class="empty">No tienes pendientes.</div>');
     document.title = (total ? `(${total}) ` : "") + "Mis cuentas de streaming";
   }
   let pagos = [];
@@ -599,6 +606,9 @@ start();
 
   $("yape").onclick = e => {
     if(e.target.closest("button[data-x]")) return cerrar();
+    if(e.target.closest("button[data-t]")) return marcar(claves);
+    const l = e.target.closest("button[data-l]");
+    if(l) return marcar([l.dataset.l]);
     const b = e.target.closest("button[data-y]");
     if(b) aprobar(pagos.find(p=>p.id===b.dataset.y));
   };
