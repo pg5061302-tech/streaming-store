@@ -531,19 +531,34 @@ start();
 <script>
 // ---------- Pagos de Yape por aprobar ----------
 (() => {
+  $("addAcc").insertAdjacentHTML("beforebegin", '<button id="campana" aria-label="Notificaciones">🔔 <b id="cuenta" class="bad"></b></button>');
   $("stats").insertAdjacentHTML("afterend", '<section class="acc hide" id="yape"></section>');
+  let abierto = false;
+  $("campana").onclick = () => { abierto = !abierto; pintar(); };
+
+  function pintar(){
+    const avisos = [];
+    const agregar = (d, t) => { const n = dias(d); if(n!==null && n<=3) avisos.push({n, t:`${t}: ${n<0?"venció hace "+(-n)+" d":n===0?"vence hoy":"vence el "+fmtF(d)}`}); };
+    cuentas.forEach(c=>agregar(c.vence, `Cuenta ${c.plataforma} (${c.correo||"sin correo"})`));
+    perfiles.filter(p=>p.cliente && !p.pausa_desde).forEach(p=>agregar(p.vence, `${p.cliente} (${cuentas.find(c=>c.id===p.cuenta_id)?.plataforma||""})`));
+    avisos.sort((x,y)=>x.n-y.n);
+    const total = pagos.length + avisos.length;
+    $("cuenta").textContent = total || "";
+    $("yape").classList.toggle("hide", !abierto);
+    $("yape").innerHTML = `<div class="ah"><h2>Notificaciones (${total})</h2></div>` +
+      pagos.map(p=>`<div class="ah"><span>Yapeo por aprobar: ${esc(texto(p))}</span><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("") +
+      avisos.map(x=>`<div class="ah"><span>${esc(x.t)}</span></div>`).join("") +
+      (total ? "" : '<div class="empty">No tienes pendientes.</div>');
+    document.title = (total ? `(${total}) ` : "") + "Mis cuentas de streaming";
+  }
   let pagos = [];
   const avisados = new Set();
   const texto = p => `S/ ${(+p.monto).toFixed(2)} a ${p.beneficiario||"?"}, ${new Date(p.fecha).toLocaleString("es-PE",{dateStyle:"short",timeStyle:"short"})}`;
 
   async function revisar(){
     const r = await sb.from("pagos_yape").select("*").eq("estado","pendiente").order("fecha");
-    if(r.error) return;
-    pagos = r.data;
-    $("yape").classList.toggle("hide", !pagos.length);
-    $("yape").innerHTML = `<div class="ah"><h2>Pagos por aprobar (${pagos.length})</h2></div>` +
-      pagos.map(p=>`<div class="ah"><span>${esc(texto(p))}</span><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("");
-    document.title = (pagos.length ? `(${pagos.length}) ` : "") + "Mis cuentas de streaming";
+    if(!r.error) pagos = r.data;
+    pintar();
     const nuevo = pagos.find(p=>!avisados.has(p.id));
     if(nuevo && !$("dlg").open) aprobar(nuevo);
   }
