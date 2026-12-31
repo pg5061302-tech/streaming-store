@@ -450,12 +450,15 @@ function pausar(p){
     });
 }
 function reanudar(p){
-  const n = Math.max(0, -dias(p.pausa_desde));
-  const nueva = p.vence ? mas30(p.vence, n) : null;
-  form(`Reanudar plan de ${p.cliente}: +${n} días, vence el ${fmtF(nueva)}`, [], {}, async () => {
-    const linea = `${fmtF(p.pausa_desde)} al ${fmtF(hoyISO())}: ${p.pausa_motivo} (+${n} d)`;
-    return (await sb.from("perfiles").update({vence:nueva, pausa_desde:null, pausa_motivo:null, pausa_historial:[linea, p.pausa_historial].filter(Boolean).join("\n")}).eq("id",p.id)).error;
-  });
+  const caido = Math.max(0, -dias(p.pausa_desde));
+  form(`Reanudar plan de ${p.cliente} (${caido} días pausado)`,
+    [{k:"sumar",l:"Días que le vas a sumar",t:"number"}], {sumar:caido},
+    async o => {
+      const n = o.sumar;
+      if(n===null || n<0 || !Number.isInteger(n)) return {message:"Escribe los días (0 o más)."};
+      const linea = `${fmtF(p.pausa_desde)} al ${fmtF(hoyISO())}: ${p.pausa_motivo} (+${n} d)`;
+      return (await sb.from("perfiles").update({vence:p.vence ? mas30(p.vence, n) : null, pausa_desde:null, pausa_motivo:null, pausa_historial:[linea, p.pausa_historial].filter(Boolean).join("\n")}).eq("id",p.id)).error;
+    });
   $("fs").textContent = "Reanudar";
 }
 
@@ -523,6 +526,52 @@ start();
     if(r.error) alert(r.error.message);
     load();
   };
+})();
+</script>
+<script>
+// ---------- Pagos de Yape por aprobar ----------
+(() => {
+  $("stats").insertAdjacentHTML("afterend", '<section class="acc hide" id="yape"></section>');
+  let pagos = [];
+  const avisados = new Set();
+  const texto = p => `S/ ${(+p.monto).toFixed(2)} a ${p.beneficiario||"?"}, ${new Date(p.fecha).toLocaleString("es-PE",{dateStyle:"short",timeStyle:"short"})}`;
+
+  async function revisar(){
+    const r = await sb.from("pagos_yape").select("*").eq("estado","pendiente").order("fecha");
+    if(r.error) return;
+    pagos = r.data;
+    $("yape").classList.toggle("hide", !pagos.length);
+    $("yape").innerHTML = `<div class="ah"><h2>Pagos por aprobar (${pagos.length})</h2></div>` +
+      pagos.map(p=>`<div class="ah"><span>${esc(texto(p))}</span><button class="sm p" data-y="${p.id}">Revisar</button></div>`).join("");
+    document.title = (pagos.length ? `(${pagos.length}) ` : "") + "Mis cuentas de streaming";
+    const nuevo = pagos.find(p=>!avisados.has(p.id));
+    if(nuevo && !$("dlg").open) aprobar(nuevo);
+  }
+
+  function aprobar(p){
+    avisados.add(p.id);
+    const SI = "Descontar de caja", NO = "No descontar (personal o ya anotado)";
+    form(`Nuevo yapeo: ${texto(p)}`,
+      [{k:"accion",l:"¿Qué hago?",opts:[SI,NO]},{k:"concepto",l:"Motivo"}], {},
+      async o => {
+        if(o.accion===SI && !o.concepto) return {message:"Escribe el motivo."};
+        // Primero se marca, para no descontarlo dos veces
+        const u = await sb.from("pagos_yape").update({estado:o.accion===SI?"descontado":"ignorado"}).eq("id",p.id).eq("estado","pendiente").select("id");
+        if(u.error) return u.error;
+        if(!u.data.length || o.accion!==SI) return null;
+        const m = await sb.from("movimientos").insert({monto:-p.monto, concepto:`${o.concepto} (Yape a ${p.beneficiario||"?"})`, created_at:p.fecha});
+        if(m.error) await sb.from("pagos_yape").update({estado:"pendiente"}).eq("id",p.id);
+        return m.error;
+      });
+  }
+
+  $("yape").onclick = e => {
+    const b = e.target.closest("button[data-y]");
+    if(b) aprobar(pagos.find(p=>p.id===b.dataset.y));
+  };
+  const renderBase = render;
+  render = function(){ renderBase(); revisar(); };
+  setInterval(()=>{ if(!$("app").classList.contains("hide")) revisar(); }, 60000);
 })();
 </script>
 </body>
