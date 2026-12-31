@@ -309,7 +309,7 @@ $("list").onclick = async e => {
   if(a==="vp"){ const s=$("pw-"+id); const show=s.dataset.s!=="1"; s.dataset.s=show?"1":"0"; s.textContent=show?(c.password||"(vacía)"):"••••••"; b.textContent=show?"Ocultar":"Ver"; }
   if(a==="cp"){ try{ await navigator.clipboard.writeText(c.password||""); b.textContent="Copiado"; setTimeout(()=>b.textContent="Copiar",1200);}catch{ alert("No se pudo copiar"); } }
   if(a==="ec") form("Editar cuenta", fCuenta, c, async o => (await sb.from("cuentas").update(o).eq("id",id)).error);
-  if(a==="dc" && confirm(`¿Borrar la cuenta de ${c.plataforma} y todos sus perfiles?`)){ const r=await sb.from("cuentas").delete().eq("id",id); if(r.error) alert(r.error.message); load(); }
+  if(a==="dc") borrar(`Borrar ${c.plataforma} y todos sus perfiles`, "cuentas", id, perfiles.filter(x=>x.cuenta_id===id), c);
   if(a==="go") window.open(webDe(c.plataforma), "_blank", "noopener");
   if(a==="nv"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgVencida(p,cu)); }
   if(a==="mp"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgPago(p,cu)); }
@@ -350,7 +350,7 @@ $("list").onclick = async e => {
     if(error) alert("No se pudo guardar: " + error.message);
     load();
   }
-  if(a==="dp" && confirm("¿Borrar este perfil?")){ const r=await sb.from("perfiles").delete().eq("id",id); if(r.error) alert(r.error.message); load(); }
+  if(a==="dp") borrar(`Borrar el perfil ${p.nombre||""}`, "perfiles", id, [p], cuentas.find(x=>x.id===p.cuenta_id));
 };
 
 // ---------- No renovó: guarda al cliente y libera el perfil ----------
@@ -371,6 +371,27 @@ async function noRenovo(p){
     if(movId) await sb.from("movimientos").delete().eq("id",movId);
   }
   return r.error;
+}
+
+// ---------- Borrar sin perder lo cobrado ----------
+function borrar(titulo, tabla, id, afectados, cu){
+  const QUEDA = "Sí cobré: dejarlo en caja", QUITA = "Fue un error: quitarlo de caja";
+  const pagados = afectados.filter(p=>+p.monto);
+  const total = pagados.reduce((s,p)=>s+(+p.monto),0);
+  form(titulo,
+    pagados.length ? [{k:"dinero",l:`¿Qué hago con los S/ ${total.toFixed(2)} anotados?`,opts:[QUEDA,QUITA]}] : [],
+    {}, async o => {
+      let ids = [];
+      if(pagados.length && o.dinero===QUEDA){
+        const m = await sb.from("movimientos").insert(pagados.map(p=>({monto:+p.monto, concepto:`Pago de ${p.cliente||"perfil"} (${cu.plataforma}, borrado)`}))).select("id");
+        if(m.error) return m.error;
+        ids = m.data.map(x=>x.id);
+      }
+      const r = await sb.from(tabla).delete().eq("id",id);
+      if(r.error && ids.length) await sb.from("movimientos").delete().in("id",ids);
+      return r.error;
+    });
+  $("fs").textContent = "Borrar";
 }
 
 // ---------- Exportar ----------
