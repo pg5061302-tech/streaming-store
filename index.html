@@ -280,7 +280,20 @@ $("list").onclick = async e => {
   if(a==="go") window.open(webDe(c.plataforma), "_blank", "noopener");
   if(a==="nv"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgVencida(p,cu)); }
   if(a==="mp"){ const cu=cuentas.find(x=>x.id===p.cuenta_id); abrirWa(p, msgPago(p,cu)); }
-  if(a==="rp"){ const n=mas30(p.vence); if(confirm(`Renovar a ${p.cliente}: ${p.vence||"sin fecha"} → ${n}`)){ const r=await sb.from("perfiles").update({vence:n,estado:"ocupado"}).eq("id",id); if(r.error) alert(r.error.message); load(); } }
+  if(a==="rp"){
+    const n=mas30(p.vence), cu=cuentas.find(x=>x.id===p.cuenta_id);
+    form(`Renovar a ${p.cliente} hasta el ${fmtF(n)}`,
+      [{k:"monto",l:"Cuánto te pagó (S/)",t:"number"}],
+      {monto:p.monto},
+      async o => {
+        if(!(o.monto>0)) return {message:"Escribe cuánto te pagó."};
+        const m = await sb.from("movimientos").insert({monto:o.monto, concepto:`Renovación ${cu.plataforma} - ${p.cliente} (${p.nombre||"sin perfil"})`}).select("id").single();
+        if(m.error) return m.error;
+        const r = await sb.from("perfiles").update({vence:n,estado:"ocupado"}).eq("id",id);
+        if(r.error) await sb.from("movimientos").delete().eq("id",m.data.id);
+        return r.error;
+      });
+  }
   if(a==="rc"){
     const n=mas30(c.vence);
     form(`Renovar ${c.plataforma} hasta el ${fmtF(n)}`,
