@@ -123,7 +123,12 @@ function webDe(plat){
   const m = WEBS.find(w=>n.includes(w[0]));
   return m ? m[1] : "https://www.google.com/search?q="+encodeURIComponent(plat);
 }
-function numWa(t){ let d=String(t||"").replace(/\D/g,""); if(d.length===9) d="51"+d; return d; }
+// Acepta número o @usuario de WhatsApp
+function numWa(t){
+  const v = String(t||"").trim();
+  if(/[a-z]/i.test(v)) return encodeURIComponent(v.replace(/^@/,""));
+  let d = v.replace(/\D/g,""); if(d.length===9) d="51"+d; return d;
+}
 function fmtF(d){ if(!d) return ""; const [y,m,dd]=d.split("-"); return `${dd}/${m}/${y}`; }
 function montoTxt(p){ return p.monto!=null ? ` por *S/ ${p.monto}*` : ""; }
 function msgVencida(p,c){
@@ -137,7 +142,7 @@ function msgPago(p,c){
 }
 function abrirWa(p,texto){
   const n = numWa(p.telefono);
-  if(!n){ alert("Este perfil no tiene teléfono. Edítalo y agrégalo."); return; }
+  if(!n){ alert("Este perfil no tiene teléfono ni @usuario. Edítalo y agrégalo."); return; }
   window.open("https://wa.me/"+n+"?text="+encodeURIComponent(texto), "_blank", "noopener");
 }
 
@@ -176,11 +181,11 @@ function render(){
   $("list").innerHTML = cuentas.map(c=>{
     const ps = perfiles.filter(p=>p.cuenta_id===c.id);
     const rows = ps.map(p=>{
-      const tel = (p.telefono||"").replace(/\D/g,"");
+      const tel = numWa(p.telefono);
       return `<tr>
         <td data-l="Perfil">${esc(p.nombre)}</td><td data-l="PIN">${esc(p.pin)}</td>
         <td data-l="Cliente">${esc(p.cliente)||'<span class="meta">libre</span>'}</td>
-        <td data-l="Teléfono">${tel?`<a href="https://wa.me/${numWa(p.telefono)}" target="_blank" rel="noopener">${esc(p.telefono)}</a>`:""}</td>
+        <td data-l="Teléfono">${tel?`<a href="https://wa.me/${tel}" target="_blank" rel="noopener">${esc(p.telefono)}</a>`:""}</td>
         <td data-l="Vence">${p.cliente?badge(p.vence):""}</td>
         <td data-l="Monto">${p.monto!=null?"S/ "+esc(p.monto):""}</td>
         <td class="acts">${p.cliente?`<button class="sm p" data-a="rp" data-id="${p.id}">Renovar +30 d</button> <button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button> <button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button> `:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button> <button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></td></tr>`;
@@ -225,7 +230,7 @@ function form(title, fields, vals, onSave){
   $("dlg").showModal();
 }
 const fCuenta = [{k:"plataforma",l:"Plataforma"},{k:"correo",l:"Correo",t:"email"},{k:"password",l:"Contraseña"},{k:"proveedor",l:"Proveedor"},{k:"precio",l:"Precio de compra / renovación (S/)",t:"number"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"}];
-const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país)"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
+const fPerfil = [{k:"nombre",l:"Nombre del perfil"},{k:"pin",l:"PIN"},{k:"cliente",l:"Cliente"},{k:"telefono",l:"Teléfono (con código de país) o @usuario"},{k:"inicio",l:"Inicio",t:"date"},{k:"vence",l:"Vence",t:"date"},{k:"monto",l:"Monto",t:"number"},{k:"estado",l:"Estado",opts:["libre","ocupado"]}];
 
 // Crea la cuenta y descuenta su precio de la caja
 $("addAcc").onclick = () => form("Nueva cuenta", fCuenta, {}, async o => {
