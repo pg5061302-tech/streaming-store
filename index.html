@@ -46,7 +46,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .err{color:var(--bad);font-size:14px;min-height:20px;margin-top:8px}
 .hide{display:none}
 .acts{white-space:normal}
-.acts button{margin:2px 2px 2px 0}
+.g{display:flex;flex-wrap:wrap;gap:6px}
+td.acts{min-width:340px}
 @media(max-width:640px){
   main{padding:10px}
   header{padding:10px 12px}
@@ -61,7 +62,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   tr:last-child{border-bottom:0}
   td{display:flex;justify-content:space-between;gap:12px;border:0;padding:4px 0;white-space:normal;text-align:right}
   td[data-l]::before{content:attr(data-l);color:var(--mut);text-align:left}
-  td.acts{display:block;text-align:left;padding-top:8px}
+  td.acts{display:block;text-align:left;padding-top:8px;min-width:0}
+  .g{display:grid;grid-template-columns:1fr 1fr}
+  .g .ancho{grid-column:1/-1}
   td[data-l=""],td:empty{display:none}
 }
 </style>
@@ -189,7 +192,7 @@ function render(){
         <td data-l="Teléfono">${tel?`<a href="https://wa.me/${tel}" target="_blank" rel="noopener">${esc(p.telefono)}</a>`:""}</td>
         <td data-l="Vence">${p.cliente?badge(p.vence, 1):""}</td>
         <td data-l="Monto">${p.monto!=null?"S/ "+esc(p.monto):""}</td>
-        <td class="acts">${p.cliente?`<button class="sm p" data-a="rp" data-id="${p.id}">Renovar +30 d</button> <button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button> <button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button> <button class="sm" data-a="nr" data-id="${p.id}">No renovó</button> `:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button> <button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></td></tr>`;
+        <td class="acts"><div class="g">${p.cliente?`<button class="sm p ancho" data-a="rp" data-id="${p.id}">Renovar +30 d</button><button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button><button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button><button class="sm" data-a="nr" data-id="${p.id}">No renovó</button><button class="sm" data-a="re" data-id="${p.id}">Reembolso</button>`:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button><button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></div></td></tr>`;
     }).join("");
     return `<section class="acc">
       <div class="ah">
@@ -350,18 +353,19 @@ $("list").onclick = async e => {
     if(error) alert("No se pudo guardar: " + error.message);
     load();
   }
+  if(a==="re") reembolso(p);
   if(a==="dp") borrar(`Borrar el perfil ${p.nombre||""}`, "perfiles", id, [p], cuentas.find(x=>x.id===p.cuenta_id));
 };
 
 // ---------- No renovó: guarda al cliente y libera el perfil ----------
-async function noRenovo(p){
+async function noRenovo(p, motivo = "no renovó"){
   const cu = cuentas.find(x=>x.id===p.cuenta_id);
   const ex = await sb.from("ex_clientes").insert({cliente:p.cliente, telefono:p.telefono, plataforma:cu.plataforma, vence:p.vence}).select("id").single();
   if(ex.error) return ex.error;
   // Lo que ya pagó pasa a movimientos para que el saldo no cambie
   let movId = null;
   if(+p.monto){
-    const m = await sb.from("movimientos").insert({monto:+p.monto, concepto:`Pago de ${p.cliente} (${cu.plataforma}, no renovó)`}).select("id").single();
+    const m = await sb.from("movimientos").insert({monto:+p.monto, concepto:`Pago de ${p.cliente} (${cu.plataforma}, ${motivo})`}).select("id").single();
     if(m.error){ await sb.from("ex_clientes").delete().eq("id",ex.data.id); return m.error; }
     movId = m.data.id;
   }
@@ -392,6 +396,42 @@ function borrar(titulo, tabla, id, afectados, cu){
       return r.error;
     });
   $("fs").textContent = "Borrar";
+}
+
+// ---------- Reembolso por días pendientes ----------
+function reembolso(p){
+  const cu = cuentas.find(x=>x.id===p.cuenta_id);
+  const plan = p.inicio && p.vence ? Math.round((new Date(p.vence)-new Date(p.inicio))/864e5) + 1 : 30;
+  const faltan = p.vence ? Math.max(0, dias(p.vence) + 1) : 0; // incluye hoy
+  const calc = o => {
+    if(!(o.pago>0) || !(o.plan>0) || !(o.faltan>0) || o.faltan>o.plan) return null;
+    return { dia:o.pago/o.plan, total:Math.round(o.pago*o.faltan/o.plan*100)/100 };
+  };
+  form(`Reembolso a ${p.cliente}`,
+    [{k:"pago",l:"Cuánto pagó (S/)",t:"number"},{k:"plan",l:"Días que pagó",t:"number"},{k:"faltan",l:"Días pendientes",t:"number"}],
+    {pago:p.monto, plan, faltan},
+    async o => {
+      const c = calc(o);
+      if(!c) return {message:"Revisa los datos: los días pendientes no pueden pasar los días pagados."};
+      const m = await sb.from("movimientos").insert({monto:-c.total, concepto:`Reembolso a ${p.cliente} (${cu.plataforma}, ${o.faltan} d)`}).select("id").single();
+      if(m.error) return m.error;
+      const error = await noRenovo(p, "reembolsado");
+      if(error) await sb.from("movimientos").delete().eq("id",m.data.id);
+      return error;
+    });
+  $("fs").textContent = "Reembolsar";
+  $("ferr").insertAdjacentHTML("beforebegin", '<p id="res" style="margin:12px 0 6px;font-weight:600"></p><button id="wa">Enviar detalle por WhatsApp</button>');
+  const leer = () => ({pago:+$("f_pago").value, plan:+$("f_plan").value, faltan:+$("f_faltan").value});
+  const pintar = () => {
+    const o = leer(), c = calc(o);
+    $("res").textContent = c ? `S/ ${c.dia.toFixed(2)} por día × ${o.faltan} días = S/ ${c.total.toFixed(2)}` : "Completa los datos para calcular.";
+  };
+  ["pago","plan","faltan"].forEach(k=>$("f_"+k).oninput = pintar);
+  $("wa").onclick = () => {
+    const o = leer(), c = calc(o);
+    if(c) abrirWa(p, `Hola ${p.cliente} 👋 Este es el detalle de tu reembolso de ${cu.plataforma}:\n\nPagaste: S/ ${o.pago.toFixed(2)} por ${o.plan} días\nCosto por día: S/ ${c.dia.toFixed(2)}\nDías pendientes: ${o.faltan}\n\n*Te devuelvo: S/ ${c.total.toFixed(2)}*`);
+  };
+  pintar();
 }
 
 // ---------- Exportar ----------
