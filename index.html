@@ -174,7 +174,7 @@ async function load(){
 
 function render(){
   const ocup = perfiles.filter(p=>p.cliente).length;
-  const porVencer = perfiles.filter(p=>p.cliente && dias(p.vence)!==null && dias(p.vence)<=3).length;
+  const porVencer = perfiles.filter(p=>p.cliente && !p.pausa_desde && dias(p.vence)!==null && dias(p.vence)<=3).length;
   const total = perfiles.reduce((s,p)=>s+(+p.monto||0),0);
   $("stats").innerHTML =
     `<div class="stat"><b>${cuentas.length}</b>cuentas</div>`+
@@ -190,9 +190,9 @@ function render(){
         <td data-l="Perfil">${esc(p.nombre)}</td><td data-l="PIN">${esc(p.pin)}</td>
         <td data-l="Cliente">${esc(p.cliente)||'<span class="meta">libre</span>'}</td>
         <td data-l="Teléfono">${tel?`<a href="https://wa.me/${tel}" target="_blank" rel="noopener">${esc(p.telefono)}</a>`:""}</td>
-        <td data-l="Vence">${p.cliente?badge(p.vence, 1):""}</td>
+        <td data-l="Vence">${p.cliente?(p.pausa_desde?`<span class="badge warn">Pausado desde ${fmtF(p.pausa_desde)}: ${esc(p.pausa_motivo)}</span>`:badge(p.vence, 1)):""}${p.pausa_historial?`<details><summary class="meta">Pausas anteriores</summary><div class="meta" style="white-space:pre-line">${esc(p.pausa_historial)}</div></details>`:""}</td>
         <td data-l="Monto">${p.monto!=null?"S/ "+esc(p.monto):""}</td>
-        <td class="acts"><div class="g">${p.cliente?`<button class="sm p ancho" data-a="rp" data-id="${p.id}">Renovar +30 d</button><button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button><button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button><button class="sm" data-a="nr" data-id="${p.id}">No renovó</button><button class="sm" data-a="re" data-id="${p.id}">Reembolso</button>`:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button><button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></div></td></tr>`;
+        <td class="acts"><div class="g">${p.cliente?(p.pausa_desde?`<button class="sm p ancho" data-a="rea" data-id="${p.id}">Reanudar plan</button>`:`<button class="sm p ancho" data-a="rp" data-id="${p.id}">Renovar +30 d</button><button class="sm" data-a="mp" data-id="${p.id}">Medios de pago</button><button class="sm" data-a="nv" data-id="${p.id}">Avisar vencida</button><button class="sm" data-a="pa" data-id="${p.id}">Pausar plan</button>`)+`<button class="sm" data-a="nr" data-id="${p.id}">No renovó</button><button class="sm" data-a="re" data-id="${p.id}">Reembolso</button>`:""}<button class="sm" data-a="ep" data-id="${p.id}">Editar</button><button class="sm d" data-a="dp" data-id="${p.id}">Borrar</button></div></td></tr>`;
     }).join("");
     return `<section class="acc">
       <div class="ah">
@@ -354,6 +354,8 @@ $("list").onclick = async e => {
     load();
   }
   if(a==="re") reembolso(p);
+  if(a==="pa") pausar(p);
+  if(a==="rea") reanudar(p);
   if(a==="dp") borrar(`Borrar el perfil ${p.nombre||""}`, "perfiles", id, [p], cuentas.find(x=>x.id===p.cuenta_id));
 };
 
@@ -369,7 +371,7 @@ async function noRenovo(p, motivo = "no renovó"){
     if(m.error){ await sb.from("ex_clientes").delete().eq("id",ex.data.id); return m.error; }
     movId = m.data.id;
   }
-  const r = await sb.from("perfiles").update({cliente:null, telefono:null, inicio:null, vence:null, monto:null, estado:"libre"}).eq("id",p.id);
+  const r = await sb.from("perfiles").update({cliente:null, telefono:null, inicio:null, vence:null, monto:null, estado:"libre", pausa_desde:null, pausa_motivo:null, pausa_historial:null}).eq("id",p.id);
   if(r.error){
     await sb.from("ex_clientes").delete().eq("id",ex.data.id);
     if(movId) await sb.from("movimientos").delete().eq("id",movId);
@@ -402,7 +404,7 @@ function borrar(titulo, tabla, id, afectados, cu){
 function reembolso(p){
   const cu = cuentas.find(x=>x.id===p.cuenta_id);
   const plan = p.inicio && p.vence ? Math.round((new Date(p.vence)-new Date(p.inicio))/864e5) + 1 : 30;
-  const faltan = p.vence ? Math.max(0, dias(p.vence) + 1) : 0; // incluye hoy
+  const faltan = p.vence ? Math.max(0, p.pausa_desde ? Math.round((new Date(p.vence)-new Date(p.pausa_desde))/864e5) + 1 : dias(p.vence) + 1) : 0; // incluye hoy (o el día en que se pausó)
   const calc = o => {
     if(!(o.pago>0) || !(o.plan>0) || !(o.faltan>0) || o.faltan>o.plan) return null;
     return { dia:o.pago/o.plan, total:Math.round(o.pago*o.faltan/o.plan*100)/100 };
@@ -432,6 +434,29 @@ function reembolso(p){
     if(c) abrirWa(p, `Hola ${p.cliente} 👋 Este es el detalle de tu reembolso de ${cu.plataforma}:\n\nPagaste: S/ ${o.pago.toFixed(2)} por ${o.plan} días\nCosto por día: S/ ${c.dia.toFixed(2)}\nDías pendientes: ${o.faltan}\n\n*Te devuelvo: S/ ${c.total.toFixed(2)}*`);
   };
   pintar();
+}
+
+// ---------- Pausar y reanudar ----------
+const hoyISO = () => mas30(null, 0);
+function pausar(p){
+  if(!p.vence || dias(p.vence) < 0){ alert("Este plan no tiene días pendientes para pausar."); return; }
+  form(`Pausar plan de ${p.cliente}`,
+    [{k:"desde",l:"Pausado desde",t:"date"},{k:"motivo",l:"Motivo",opts:["Caída de la cuenta","Problema de acceso","El cliente lo pidió","Otro"]},{k:"detalle",l:"Detalle (opcional)"}],
+    {desde:hoyISO()},
+    async o => {
+      if(!o.desde || o.desde > hoyISO()) return {message:"Pon una fecha de hoy o anterior."};
+      const motivo = o.detalle ? `${o.motivo} - ${o.detalle}` : o.motivo;
+      return (await sb.from("perfiles").update({pausa_desde:o.desde, pausa_motivo:motivo}).eq("id",p.id)).error;
+    });
+}
+function reanudar(p){
+  const n = Math.max(0, -dias(p.pausa_desde));
+  const nueva = p.vence ? mas30(p.vence, n) : null;
+  form(`Reanudar plan de ${p.cliente}: +${n} días, vence el ${fmtF(nueva)}`, [], {}, async () => {
+    const linea = `${fmtF(p.pausa_desde)} al ${fmtF(hoyISO())}: ${p.pausa_motivo} (+${n} d)`;
+    return (await sb.from("perfiles").update({vence:nueva, pausa_desde:null, pausa_motivo:null, pausa_historial:[linea, p.pausa_historial].filter(Boolean).join("\n")}).eq("id",p.id)).error;
+  });
+  $("fs").textContent = "Reanudar";
 }
 
 // ---------- Exportar ----------
