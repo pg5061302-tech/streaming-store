@@ -214,12 +214,12 @@ const PLANES = [["1 mes",30],["2 meses",60],["3 meses",90],["6 meses",180],["1 a
 function activarPlanes(vals){
   const ini = $("f_inicio"), fin = $("f_vence");
   // Al editar, reconoce el plan que ya tenía el perfil
-  const actual = vals.inicio && vals.vence ? Math.round((new Date(vals.vence)-new Date(vals.inicio))/864e5) : 30;
+  const actual = vals.inicio && vals.vence ? Math.round((new Date(vals.vence)-new Date(vals.inicio))/864e5) + 1 : 30;
   let elegido = PLANES.some(p=>p[1]===actual) ? actual : 30;
   ini.insertAdjacentHTML("afterend", '<label>Plan</label><div class="bar" id="planes">' +
     PLANES.map(([t,d])=>`<button type="button" class="sm" data-d="${d}">${t}</button>`).join("") + '</div>');
   const marcar = () => $("planes").querySelectorAll("button").forEach(b=>b.classList.toggle("p", +b.dataset.d===elegido));
-  const calcular = () => { if(ini.value) fin.value = mas30(ini.value, elegido); };
+  const calcular = () => { if(ini.value) fin.value = mas30(ini.value, elegido - 1); }; // el día de inicio cuenta como día 1
   $("planes").onclick = e => {
     const b = e.target.closest("button[data-d]"); if(!b) return;
     elegido = +b.dataset.d; marcar(); calcular();
