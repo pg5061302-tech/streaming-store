@@ -228,6 +228,32 @@ function activarPlanes(vals){
   marcar();
 }
 
+// ---------- Cliente nuevo o existente ----------
+function elegirCliente(){
+  // Junta los clientes sin repetirlos (por teléfono o @usuario; si no tiene, por nombre)
+  const mapa = new Map();
+  perfiles.filter(p=>p.cliente).forEach(p=>{
+    const k = numWa(p.telefono).toLowerCase() || p.cliente.trim().toLowerCase();
+    const x = mapa.get(k) || {cliente:p.cliente, telefono:p.telefono, plats:new Set()};
+    const cu = cuentas.find(c=>c.id===p.cuenta_id);
+    if(cu) x.plats.add(cu.plataforma);
+    mapa.set(k,x);
+  });
+  const lista = [...mapa.values()].sort((a,b)=>a.cliente.localeCompare(b.cliente));
+  if(!lista.length) return;
+  $("dbody").querySelector("h2").insertAdjacentHTML("afterend",
+    '<label for="tipoCli">Tipo de cliente</label><select id="tipoCli"><option value="">Cliente nuevo</option>'+
+    '<optgroup label="Cliente existente">'+
+    lista.map((x,i)=>`<option value="${i}">${esc(x.cliente)} ${esc(x.telefono)} (${esc([...x.plats].join(", "))})</option>`).join("")+
+    '</optgroup></select>');
+  $("tipoCli").onchange = e => {
+    const x = e.target.value==="" ? null : lista[e.target.value];
+    $("f_cliente").value = x ? x.cliente : "";
+    $("f_telefono").value = x ? (x.telefono||"") : "";
+    $("f_estado").value = x ? "ocupado" : "libre";
+  };
+}
+
 // ---------- Formularios ----------
 function form(title, fields, vals, onSave){
   $("dbody").innerHTML = `<h2 style="margin:0 0 4px;font-size:18px">${esc(title)}</h2>` +
@@ -309,7 +335,7 @@ $("list").onclick = async e => {
         return r.error;
       });
   }
-  if(a==="np") form("Nuevo perfil", fPerfil, {estado:"libre"}, async o => (await sb.from("perfiles").insert({...o,cuenta_id:id})).error);
+  if(a==="np"){ form("Nuevo perfil", fPerfil, {estado:"libre"}, async o => (await sb.from("perfiles").insert({...o,cuenta_id:id})).error); elegirCliente(); }
   if(a==="ep") form("Editar perfil", fPerfil, p, async o => (await sb.from("perfiles").update(o).eq("id",id)).error);
   if(a==="dp" && confirm("¿Borrar este perfil?")){ const r=await sb.from("perfiles").delete().eq("id",id); if(r.error) alert(r.error.message); load(); }
 };
